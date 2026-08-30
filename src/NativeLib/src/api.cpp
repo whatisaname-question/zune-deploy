@@ -9,6 +9,7 @@
 #include <string>
 
 #include <mtp/log.h>
+#include <mtp/usb/BulkPipe.h>
 #include <mtpz/TrustedApp.h>
 #include <ptp/Device.h>
 #include <ptp/PipePacketer.h>
@@ -32,28 +33,54 @@ static const char* GetHomeDir() {
     return nullptr;
 }
 
-// Known Zune USB ids (vendor is always Microsoft, 0x045e). Passing an explicit
-// filter matters on Windows: with an empty filter mtp::Device::FindFirst() opens
-// every USB device it can (libusb's HID fallback included), which both fails and,
-// on the Windows backend, can crash inside unrelated composite HID devices.
-static const char* const kZuneFilters[] = {
-    "045e:0710", // Zune 1st gen (Zune 30 / Keel)
-    "045e:0719", // Zune (MTP mode)
-    "045e:0720", // Zune 2nd gen flash (4/8/16 / Scorpius)
-    "045e:0730", // Zune 2nd gen HDD (80/120 / Draco)
-    "045e:0640", // Zune HD (Pavo)
-    "045e:063e", // Zune HD (alternate)
+// Zune USB product ids (vendor is always Microsoft, 0x045e).
+static const mtp::u16 kZunePids[] = {
+    0x0710, // Zune 1st gen (Zune 30 / Keel)
+    0x0719, // Zune (alternate)
+    0x0720, // Zune 2nd gen flash (4/8/16 / Scorpius)
+    0x0730, // Zune 2nd gen HDD (80/120 / Draco)
+    0x0640, // Zune HD (Pavo)
+    0x063e, // Zune HD (alternate)
 };
 
+static bool IsZune(mtp::u16 vendor, mtp::u16 product) {
+    if (vendor != 0x045e)
+        return false;
+    for (mtp::u16 pid : kZunePids)
+        if (product == pid)
+            return true;
+    return false;
+}
+
+// mtp::Device::FindFirst() can't be used here: with an empty filter it opens
+// every USB device (libusb's HID fallback included), which on the Windows
+// backend can crash inside unrelated composite HID devices; and its
+// USB_BACKEND_LIBUSB path only recognises an MTP interface by an "MTP" string
+// descriptor, which the Zune does not expose (class 0, iInterface 0). Since we
+// know exactly which device we want, open it and bind its bulk interface
+// directly.
 static mtp::DevicePtr FindZune() {
     auto ctx = std::make_shared<mtp::usb::Context>();
-    for (const char* filter : kZuneFilters) {
+    for (const auto& desc : ctx->GetDevices()) {
+        if (!IsZune(desc->GetVendorId(), desc->GetProductId()))
+            continue;
         try {
-            if (auto device = mtp::Device::FindFirst(ctx, filter)) {
-                return device;
+            mtp::usb::DevicePtr dev = desc->TryOpen(ctx);
+            if (!dev)
+                continue;
+
+            mtp::usb::ConfigurationPtr conf = desc->GetConfiguration(0);
+            if (conf->GetInterfaceCount() == 0) {
+                dev->SetConfiguration(conf->GetIndex());
+                conf = desc->GetConfiguration(0);
             }
+
+            mtp::usb::InterfacePtr iface = conf->GetInterface(dev, conf, 0, 0);
+            mtp::usb::InterfaceTokenPtr token = dev->ClaimInterface(iface);
+            mtp::usb::BulkPipePtr pipe = mtp::usb::BulkPipe::Create(dev, conf, iface, token);
+            return std::make_shared<mtp::Device>(pipe);
         } catch (const std::exception& ex) {
-            mtp::error("FindZune(", filter, "): ", ex.what());
+            mtp::error("FindZune: ", ex.what());
         }
     }
     return nullptr;
@@ -85,6 +112,7 @@ ZuneDevice::~ZuneDevice() {}
 
 auto OpenConnection(ZuneDevice::Ptr* out_devicePtr) -> Result {
     *out_devicePtr = 0;
+    if (std::getenv("ZDN_DEBUG")) { mtp::g_debug = true; }
 
     try {
         auto device = FindZune();

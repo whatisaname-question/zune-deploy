@@ -43,13 +43,19 @@
     <CMakeBuildArgs Condition="$([MSBuild]::IsOSPlatform('Windows'))">--config Release</CMakeBuildArgs>
   </PropertyGroup>
 
-  <Target Name="BuildNativeLib"
+  <Target Name="ConfigureNativeLib"
           BeforeTargets="Build"
-          Inputs="../NativeLib/CMakeLists.txt"
-          Outputs="$(NativeArtifactDir)/$(NativeLibFile)">
+          Inputs="../NativeLib/CMakeLists.txt;../NativeLib/vendor/android-file-transfer-linux/CMakeLists.txt"
+          Outputs="../NativeLib/build/CMakeCache.txt">
     <Error Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(VcpkgRoot)' == ''"
            Text="Set the VCPKG_ROOT environment variable (or pass -p:VcpkgRoot=...) to a vcpkg checkout with libusb and openssl installed for the x64-windows triplet." />
     <Exec ConsoleToMSBuild="true" Command="cmake -S ../NativeLib -B ../NativeLib/build $(CMakeConfigureArgs)" />
+  </Target>
+  <!-- Always invoke the build; CMake/MSBuild/ninja do their own incremental
+       check and this is a fast no-op when nothing changed. -->
+  <Target Name="BuildNativeLib"
+          BeforeTargets="Build"
+          DependsOnTargets="ConfigureNativeLib">
     <Exec ConsoleToMSBuild="true" Command="cmake --build ../NativeLib/build $(CMakeBuildArgs)" />
   </Target>
   <Target Name="CopyNative"
