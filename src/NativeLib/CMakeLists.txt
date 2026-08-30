@@ -2,7 +2,9 @@ cmake_minimum_required(VERSION 3.16)
 project(zune-deploy-native)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-set(CMAKE_CXX_FLAGS "-fdiagnostics-color=always")
+if (NOT MSVC)
+    set(CMAKE_CXX_FLAGS "-fdiagnostics-color=always")
+endif()
 
 # api.cpp uses std::filesystem
 set(CMAKE_CXX_STANDARD 17)
@@ -15,18 +17,26 @@ set(BUILD_PYTHON     OFF CACHE BOOL "" FORCE)
 set(BUILD_TAGLIB     OFF CACHE BOOL "" FORCE)
 set(BUILD_QT_UI      OFF CACHE BOOL "" FORCE)
 
-# macOS: static-link AFTL into the single dylib; Linux keeps the upstream shared mtp-ng
-if (APPLE)
+# macOS + Windows: static-link AFTL into the single shared lib so there is
+# nothing extra to ship. Linux keeps the upstream shared mtp-ng.
+if (APPLE OR WIN32)
     set(BUILD_SHARED_LIB OFF CACHE BOOL "" FORCE)
-    # openssl@3 is keg-only under Homebrew; hint find_package to it when available
-    if (NOT OPENSSL_ROOT_DIR)
-        find_program(BREW brew)
-        if (BREW)
-            execute_process(COMMAND ${BREW} --prefix openssl@3 OUTPUT_VARIABLE OPENSSL_ROOT_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
-        endif()
-    endif()
 else()
     set(BUILD_SHARED_LIB ON  CACHE BOOL "" FORCE)
+endif()
+
+if (WIN32)
+    # The Linux/BSD USB backends need usbfs/IOKit; on Windows we go through libusb
+    # (WinUSB / UsbDk under the hood).
+    set(USB_BACKEND_LIBUSB ON CACHE BOOL "" FORCE)
+endif()
+
+if (APPLE AND NOT OPENSSL_ROOT_DIR)
+    # openssl@3 is keg-only under Homebrew; hint find_package to it when available
+    find_program(BREW brew)
+    if (BREW)
+        execute_process(COMMAND ${BREW} --prefix openssl@3 OUTPUT_VARIABLE OPENSSL_ROOT_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
+    endif()
 endif()
 
 add_subdirectory(vendor/android-file-transfer-linux)
@@ -44,6 +54,23 @@ if (APPLE)
     find_library(IOKIT_LIBRARY IOKit)
     find_library(CORE_LIBRARY CoreFoundation)
     target_link_libraries(${PROJECT_NAME} PRIVATE OpenSSL::Crypto ${IOKIT_LIBRARY} ${CORE_LIBRARY})
+elseif (WIN32)
+    target_link_libraries(${PROJECT_NAME} PRIVATE mtp-ng-static)
+    # same story as macOS: re-link the static lib's PRIVATE deps
+    find_package(OpenSSL REQUIRED)
+    find_package(PkgConfig QUIET)
+    set(_zdn_libusb "")
+    if (PKG_CONFIG_FOUND)
+        pkg_check_modules(LIBUSB libusb-1.0)
+    endif()
+    if (LIBUSB_FOUND)
+        set(_zdn_libusb ${LIBUSB_LINK_LIBRARIES})
+    else()
+        find_library(_zdn_libusb NAMES usb-1.0 libusb-1.0 REQUIRED)
+    endif()
+    target_link_libraries(${PROJECT_NAME} PRIVATE
+        OpenSSL::Crypto ${_zdn_libusb}
+        setupapi ole32 advapi32 ws2_32 crypt32 user32)
 else()
     target_link_libraries(${PROJECT_NAME} PRIVATE mtp-ng)
 endif()

@@ -18,20 +18,33 @@
 
 namespace fs = std::filesystem;
 
+static const char* GetHomeDir() {
+    if (const char* home = std::getenv("HOME")) {
+        return home;
+    }
+#ifdef _WIN32
+    // Windows has no HOME; fall back to the user profile directory.
+    if (const char* profile = std::getenv("USERPROFILE")) {
+        return profile;
+    }
+#endif
+    return nullptr;
+}
+
 std::string GetMtpzDataPath() {
-    char* home = getenv("HOME");
+    const char* home = GetHomeDir();
     fs::path mtpz(".mtpz-data");
 
     if(home == nullptr) {
-        return mtpz;
+        return mtpz.string();
     }
 
     fs::path home_variant = fs::path(home) / mtpz;
     if(fs::exists(home_variant)) {
-        return home_variant;
+        return home_variant.string();
     }
 
-    return mtpz;
+    return mtpz.string();
 }
 
 ZuneDevice::ZuneDevice(const mtp::ByteArray& identification, mtp::DevicePtr& device, mtp::SessionPtr& session, mtp::TrustedAppPtr& ta)

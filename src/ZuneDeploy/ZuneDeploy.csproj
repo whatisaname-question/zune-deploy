@@ -29,27 +29,48 @@
   <PropertyGroup>
     <NativeLibFile Condition="$([MSBuild]::IsOSPlatform('OSX'))">libzune-deploy-native.dylib</NativeLibFile>
     <NativeLibFile Condition="$([MSBuild]::IsOSPlatform('Linux'))">libzune-deploy-native.so</NativeLibFile>
+    <NativeLibFile Condition="$([MSBuild]::IsOSPlatform('Windows'))">zune-deploy-native.dll</NativeLibFile>
+
+    <NativeBuildDir>$(MSBuildThisFileDirectory)../NativeLib/build</NativeBuildDir>
+    <!-- On Windows CMake uses a multi-config generator, so the artifacts land in a
+         per-config subdirectory. -->
+    <NativeArtifactDir Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(NativeBuildDir)/Release</NativeArtifactDir>
+    <NativeArtifactDir Condition="'$(NativeArtifactDir)' == ''">$(NativeBuildDir)</NativeArtifactDir>
+
+    <VcpkgRoot Condition="'$(VcpkgRoot)' == ''">$(VCPKG_ROOT)</VcpkgRoot>
+    <CMakeConfigureArgs Condition="$([MSBuild]::IsOSPlatform('Windows'))">-G "Visual Studio 18 2026" -A x64</CMakeConfigureArgs>
+    <CMakeConfigureArgs Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(VcpkgRoot)' != ''">$(CMakeConfigureArgs) "-DCMAKE_TOOLCHAIN_FILE=$(VcpkgRoot)/scripts/buildsystems/vcpkg.cmake"</CMakeConfigureArgs>
+    <CMakeBuildArgs Condition="$([MSBuild]::IsOSPlatform('Windows'))">--config Release</CMakeBuildArgs>
   </PropertyGroup>
 
   <Target Name="BuildNativeLib"
           BeforeTargets="Build"
           Inputs="../NativeLib/CMakeLists.txt"
-          Outputs="../NativeLib/build/$(NativeLibFile)">
-    <Exec ConsoleToMSBuild="true" Command="cmake -S ../NativeLib -B ../NativeLib/build" />
-    <Exec ConsoleToMSBuild="true" Command="cmake --build ../NativeLib/build" />
+          Outputs="$(NativeArtifactDir)/$(NativeLibFile)">
+    <Error Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(VcpkgRoot)' == ''"
+           Text="Set the VCPKG_ROOT environment variable (or pass -p:VcpkgRoot=...) to a vcpkg checkout with libusb and openssl installed for the x64-windows triplet." />
+    <Exec ConsoleToMSBuild="true" Command="cmake -S ../NativeLib -B ../NativeLib/build $(CMakeConfigureArgs)" />
+    <Exec ConsoleToMSBuild="true" Command="cmake --build ../NativeLib/build $(CMakeBuildArgs)" />
   </Target>
   <Target Name="CopyNative"
           BeforeTargets="GetCopyToOutputDirectoryItems;AssignTargetPaths"
           DependsOnTargets="BuildNativeLib">
     <ItemGroup>
-      <None Include="../NativeLib/build/$(NativeLibFile)"
+      <None Include="$(NativeArtifactDir)/$(NativeLibFile)"
             CopyToOutputDirectory="PreserveNewest"
             Link="$(NativeLibFile)" />
-      <!-- Linux builds AFTL as a separate shared lib; macOS static-links it in -->
+      <!-- Linux builds AFTL as a separate shared lib; macOS and Windows static-link it in -->
       <None Condition="$([MSBuild]::IsOSPlatform('Linux'))"
             Include="../NativeLib/build/vendor/android-file-transfer-linux/libmtp-ng.so.4.6"
             CopyToOutputDirectory="PreserveNewest"
             Link="libmtp-ng.so.4.6" />
+      <!-- Windows: ship the vcpkg runtime DLLs (libusb-1.0, libcrypto) that vcpkg's
+           app-local deps step drops next to the build output. -->
+      <None Condition="$([MSBuild]::IsOSPlatform('Windows'))"
+            Include="$(NativeArtifactDir)/*.dll"
+            Exclude="$(NativeArtifactDir)/$(NativeLibFile)"
+            CopyToOutputDirectory="PreserveNewest"
+            Link="%(Filename)%(Extension)" />
     </ItemGroup>
   </Target>
 </Project>
