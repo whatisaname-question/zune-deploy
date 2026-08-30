@@ -13,9 +13,28 @@ public static class Spinner {
     private static readonly string _successSymbol = ShouldUseAsciiFrames ? "[OK]" : "✓";
     private static readonly string _failureSymbol = ShouldUseAsciiFrames ? "[FAIL]" : "🞬";
 
+    // The animated spinner drives the cursor directly, which throws on Windows
+    // when stdout/stderr is redirected (a pipe, a file, an editor's task runner).
+    // Fall back to plain line logging in that case.
+    private static readonly bool _interactive = DetectInteractive();
+
+    private static bool DetectInteractive() {
+        try {
+            if (Console.IsOutputRedirected) { return false; }
+            _ = Console.CursorTop;
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
     private static readonly object _lock = new();
-    private static int _spinnerRow = Console.CursorTop;
+    private static int _spinnerRow = _interactive ? SafeCursorTop() : 0;
     private static int _frame = 0;
+
+    private static int SafeCursorTop() {
+        try { return Console.CursorTop; } catch { return 0; }
+    }
     private static int _lastLenght = 0;
     private static string _label = "";
 
@@ -43,6 +62,12 @@ public static class Spinner {
 
     public static void Start(string label) {
         lock (_lock) {
+            if (!_interactive) {
+                Console.WriteLine(label);
+                _label = label;
+                return;
+            }
+
             if (_spinnerTask != null) {
                 SetLabel(label);
                 return;
@@ -58,6 +83,12 @@ public static class Spinner {
 
     public static void Stop(string finalLabel, bool faulted = false) {
         lock (_lock) {
+            if (!_interactive) {
+                var sym = faulted ? _failureSymbol : _successSymbol;
+                Console.WriteLine($"{sym} {finalLabel}");
+                return;
+            }
+
             if (_spinnerTask == null) {
                 Console.WriteLine(finalLabel);
                 return;

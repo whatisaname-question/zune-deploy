@@ -65,12 +65,15 @@
             CopyToOutputDirectory="PreserveNewest"
             Link="libmtp-ng.so.4.6" />
       <!-- Windows: ship the vcpkg runtime DLLs (libusb-1.0, libcrypto) that vcpkg's
-           app-local deps step drops next to the build output. -->
-      <None Condition="$([MSBuild]::IsOSPlatform('Windows'))"
-            Include="$(NativeArtifactDir)/*.dll"
-            Exclude="$(NativeArtifactDir)/$(NativeLibFile)"
-            CopyToOutputDirectory="PreserveNewest"
-            Link="%(Filename)%(Extension)" />
+           app-local deps step drops next to the build output. Listed explicitly
+           because item wildcards inside a target do not flow transitively to the
+           referencing CLI project the way literal Includes do. -->
+      <None Condition="$([MSBuild]::IsOSPlatform('Windows')) and Exists('$(NativeArtifactDir)/libusb-1.0.dll')"
+            Include="$(NativeArtifactDir)/libusb-1.0.dll"
+            CopyToOutputDirectory="PreserveNewest" Link="libusb-1.0.dll" />
+      <None Condition="$([MSBuild]::IsOSPlatform('Windows')) and Exists('$(NativeArtifactDir)/libcrypto-3-x64.dll')"
+            Include="$(NativeArtifactDir)/libcrypto-3-x64.dll"
+            CopyToOutputDirectory="PreserveNewest" Link="libcrypto-3-x64.dll" />
     </ItemGroup>
   </Target>
 </Project>

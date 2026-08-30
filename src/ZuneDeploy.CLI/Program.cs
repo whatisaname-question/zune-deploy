@@ -68,11 +68,21 @@ class Program {
             rootCommand.Subcommands.Add(runtimesCommand);
         }
 
-        Console.CursorVisible = false;
+        TrySetCursorVisible(false);
         rootCommand.Parse(args).Invoke();
-        Console.CursorVisible = true;
+        TrySetCursorVisible(true);
 
         return 0;
+    }
+
+    // Console.CursorVisible throws (e.g. "handle is invalid") when stdout is
+    // redirected on Windows; it is only a cosmetic spinner tweak.
+    static void TrySetCursorVisible(bool visible) {
+        try {
+            Console.CursorVisible = visible;
+        } catch (IOException) {
+        } catch (PlatformNotSupportedException) {
+        }
     }
 
 

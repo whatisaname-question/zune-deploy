@@ -8,6 +8,7 @@
 #include <cstring>
 #include <string>
 
+#include <mtp/log.h>
 #include <mtpz/TrustedApp.h>
 #include <ptp/Device.h>
 #include <ptp/PipePacketer.h>
@@ -28,6 +29,33 @@ static const char* GetHomeDir() {
         return profile;
     }
 #endif
+    return nullptr;
+}
+
+// Known Zune USB ids (vendor is always Microsoft, 0x045e). Passing an explicit
+// filter matters on Windows: with an empty filter mtp::Device::FindFirst() opens
+// every USB device it can (libusb's HID fallback included), which both fails and,
+// on the Windows backend, can crash inside unrelated composite HID devices.
+static const char* const kZuneFilters[] = {
+    "045e:0710", // Zune 1st gen (Zune 30 / Keel)
+    "045e:0719", // Zune (MTP mode)
+    "045e:0720", // Zune 2nd gen flash (4/8/16 / Scorpius)
+    "045e:0730", // Zune 2nd gen HDD (80/120 / Draco)
+    "045e:0640", // Zune HD (Pavo)
+    "045e:063e", // Zune HD (alternate)
+};
+
+static mtp::DevicePtr FindZune() {
+    auto ctx = std::make_shared<mtp::usb::Context>();
+    for (const char* filter : kZuneFilters) {
+        try {
+            if (auto device = mtp::Device::FindFirst(ctx, filter)) {
+                return device;
+            }
+        } catch (const std::exception& ex) {
+            mtp::error("FindZune(", filter, "): ", ex.what());
+        }
+    }
     return nullptr;
 }
 
@@ -59,7 +87,7 @@ auto OpenConnection(ZuneDevice::Ptr* out_devicePtr) -> Result {
     *out_devicePtr = 0;
 
     try {
-        auto device = mtp::Device::FindFirst();
+        auto device = FindZune();
         if (!device) {
             return Result::ErrorNoDevice;
         }
