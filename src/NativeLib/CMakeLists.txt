@@ -45,6 +45,12 @@ add_library(${PROJECT_NAME} SHARED
     src/api.cpp
 )
 
+if (MSVC)
+    # libusb.h (pulled in transitively) force-includes <windows.h>
+    target_compile_definitions(${PROJECT_NAME} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(${PROJECT_NAME} PRIVATE /EHsc)
+endif()
+
 target_include_directories(${PROJECT_NAME} PRIVATE vendor/android-file-transfer-linux/mtp)
 
 if (APPLE)
@@ -61,10 +67,10 @@ elseif (WIN32)
     find_package(PkgConfig QUIET)
     set(_zdn_libusb "")
     if (PKG_CONFIG_FOUND)
-        pkg_check_modules(LIBUSB libusb-1.0)
+        pkg_check_modules(LIBUSB IMPORTED_TARGET libusb-1.0)
     endif()
-    if (LIBUSB_FOUND)
-        set(_zdn_libusb ${LIBUSB_LINK_LIBRARIES})
+    if (TARGET PkgConfig::LIBUSB)
+        set(_zdn_libusb PkgConfig::LIBUSB)
     else()
         find_library(_zdn_libusb NAMES usb-1.0 libusb-1.0 REQUIRED)
     endif()
